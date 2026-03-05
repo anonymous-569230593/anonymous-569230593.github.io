@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Privacy-Preserving End-to-End Full-Duplex Speech Dialogue Models</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/*
+  Design system derived from the paper's Figure 2 pipeline diagram:
+  - Rounded-rect "component blocks" as section containers
+  - Green (#3a8f5c) = anonymization / safe / protected
+  - Orange (#e8913a) = encoder / feature extraction
+  - Red (#c0392b / soft pink) = leakage / danger zone
+  - Vertical "pipeline flow" spine connecting sections
+  - White base with zone-tinted section backgrounds
+*/
+
+:root {
+  /* Diagram-derived palette */
+  --green: #3a8f5c;
+  --green-soft: #e8f5ed;
+  --green-bg: #f3faf6;
+  --green-border: #b8dcc6;
+
+  --orange: #e8913a;
+  --orange-soft: #fef3e6;
+  --orange-bg: #fdf8f2;
+  --orange-border: #f0d4a8;
+
+  --red: #c0392b;
+  --red-soft: #fce8e6;
+  --red-bg: #fdf5f4;
+  --red-border: #f0b8b2;
+
+  --slate: #334155;
+  --text: #1e293b;
+  --text-mid: #475569;
+  --text-light: #94a3b8;
+  --bg: #ffffff;
+  --bg-warm: #fafaf8;
+  --border: #e2e8f0;
+
+  --font: 'Source Sans 3', system-ui, sans-serif;
+  --mono: 'IBM Plex Mono', monospace;
+  --radius: 10px;
+  --radius-sm: 6px;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: var(--font);
+  color: var(--text);
+  background: var(--bg);
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+}
+
+img { max-width: 100%; height: auto; }
+
+/* === Layout === */
+.page-wrap {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 0 24px;
+  position: relative;
+}
+
+/* Vertical pipeline spine */
+.page-wrap::before {
+  content: '';
+  position: absolute;
+  left: 11px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--border) 0, var(--border) 8px,
+    transparent 8px, transparent 16px
+  );
+  z-index: 0;
+}
+
+/* Pipeline node dot at each section */
+.node {
+  position: relative;
+  padding-left: 40px;
+  margin-bottom: 0;
+}
+.node::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 28px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2.5px solid var(--border);
+  background: var(--bg);
+  z-index: 1;
+}
+
+/* Node color variants */
+.node-red::before    { border-color: var(--red);    background: var(--red-soft); }
+.node-orange::before { border-color: var(--orange); background: var(--orange-soft); }
+.node-green::before  { border-color: var(--green);  background: var(--green-soft); }
+.node-slate::before  { border-color: var(--slate);  background: #f1f5f9; }
+
+/* === Header === */
+.header {
+  text-align: center;
+  padding: 52px 0 44px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 40px;
+}
+.header h1 {
+  font-size: clamp(1.5rem, 3.5vw, 2.1rem);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--slate);
+  max-width: 700px;
+  margin: 0 auto 10px;
+}
+.header .venue {
+  font-size: 0.9rem;
+  color: var(--text-light);
+  margin-bottom: 18px;
+}
+.header-links {
+  display: flex; gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.header-btn {
+  font-size: 0.82rem; font-weight: 600;
+  color: var(--slate);
+  text-decoration: none;
+  border: 1.5px solid var(--border);
+  border-radius: 20px;
+  padding: 6px 18px;
+  background: var(--bg);
+  transition: all 0.15s;
+  display: inline-flex;
+  align-items: center; gap: 6px;
+}
+.header-btn:hover {
+  border-color: var(--slate);
+  background: #f8fafc;
+}
+
+/* === Section blocks (like diagram components) === */
+.section-block {
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  padding: 28px 28px 24px;
+  margin-bottom: 28px;
+  background: var(--bg);
+  position: relative;
+}
+
+/* Zone-tinted variants */
+.zone-red {
+  border-color: var(--red-border);
+  background: var(--red-bg);
+}
+.zone-orange {
+  border-color: var(--orange-border);
+  background: var(--orange-bg);
+}
+.zone-green {
+  border-color: var(--green-border);
+  background: var(--green-bg);
+}
+
+/* Section header tag (like diagram component labels) */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 3px 10px;
+  border-radius: 4px;
+  margin-bottom: 12px;
+}
+.tag-red    { background: var(--red-soft);    color: var(--red);    border: 1px solid var(--red-border); }
+.tag-orange { background: var(--orange-soft); color: #b06a1a;      border: 1px solid var(--orange-border); }
+.tag-green  { background: var(--green-soft);  color: var(--green);  border: 1px solid var(--green-border); }
+.tag-slate  { background: #f1f5f9;           color: var(--slate);  border: 1px solid var(--border); }
+
+.section-block h2 {
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: var(--slate);
+  margin-bottom: 14px;
+  line-height: 1.3;
+}
+
+/* === Abstract === */
+.abstract-text {
+  font-size: 0.98rem;
+  line-height: 1.8;
+  color: var(--text);
+  max-width: 780px;
+}
+.index-terms {
+  font-size: 0.85rem;
+  color: var(--text-mid);
+  margin-top: 14px;
+}
+
+/* === Figures === */
+.figure-wrap {
+  text-align: center;
+}
+.figure-wrap img {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.figure-wrap.no-border img {
+  border: none;
+}
+.caption {
+  font-size: 0.82rem;
+  color: var(--text-mid);
+  margin-top: 12px;
+  text-align: left;
+  line-height: 1.6;
+}
+
+/* === Method bullets (styled like mini pipeline blocks) === */
+.method-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 20px;
+}
+.method-card {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.method-card.card-green  { border-color: var(--green-border);  background: rgba(58,143,92,0.04); }
+.method-card.card-orange { border-color: var(--orange-border); background: rgba(232,145,58,0.04); }
+.method-card.card-red    { border-color: var(--red-border);    background: rgba(192,57,43,0.04); }
+
+.mc-icon {
+  flex-shrink: 0;
+  width: 28px; height: 28px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  margin-top: 1px;
+}
+.mc-icon.green  { background: var(--green); }
+.mc-icon.orange { background: var(--orange); }
+.mc-icon.red    { background: var(--red); }
+
+.method-card h3 {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--slate);
+  margin-bottom: 4px;
+}
+.method-card p {
+  font-size: 0.86rem;
+  color: var(--text-mid);
+  line-height: 1.6;
+}
+
+/* === Tables === */
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.data-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+.data-table th {
+  padding: 8px 8px;
+  text-align: center;
+  font-weight: 600;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-mid);
+  border-bottom: 2px solid var(--slate);
+  background: #f8fafc;
+  white-space: nowrap;
+}
+.data-table th:first-child,
+.data-table th:nth-child(2),
+.data-table th:nth-child(3) { text-align: left; }
+
+.data-table td {
+  padding: 7px 8px;
+  text-align: center;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+}
+.data-table td:first-child,
+.data-table td:nth-child(2),
+.data-table td:nth-child(3) {
+  text-align: left;
+  font-weight: 500;
+}
+.data-table tbody tr:hover { background: #f8fafc; }
+
+/* Best-result row */
+.best-row { background: var(--green-bg) !important; }
+.best-row td { border-bottom-color: var(--green-border); }
+
+/* Group header spanning row */
+.data-table .group-header th {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+.data-table .sub-header th {
+  padding-top: 2px;
+  border-bottom: 2px solid var(--slate);
+}
+
+/* Midrule */
+.midrule td { border-bottom: 2px solid var(--border); }
+
+/* "All" column separator */
+.col-sep { border-left: 2px solid var(--border) !important; }
+
+/* Fix centering in tables with rowspan (nth-child shifts when rowspan consumes a cell) */
+.fix-rowspan td { text-align: center !important; font-weight: 400 !important; }
+.fix-rowspan td[rowspan] { text-align: left !important; font-weight: 500 !important; }
+
+.table-note {
+  font-size: 0.78rem;
+  color: var(--text-light);
+  margin-top: 10px;
+  line-height: 1.55;
+}
+
+/* === Key findings (styled like a warning/alert component from the diagram) === */
+.findings {
+  border: 1.5px solid var(--red-border);
+  border-radius: var(--radius);
+  background: var(--red-bg);
+  padding: 18px 20px;
+  margin-top: 20px;
+}
+.findings h3 {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--red);
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.findings ul {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 0.86rem;
+  color: var(--text-mid);
+  line-height: 1.7;
+}
+.findings li + li { margin-top: 4px; }
+
+/* === Video placeholder === */
+.video-shell {
+  max-width: 600px;
+  margin: 16px auto 0;
+  aspect-ratio: 16 / 9;
+  background: #f8fafc;
+  border: 1.5px dashed var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-light);
+}
+.video-shell .v-icon {
+  width: 44px; height: 44px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+}
+.video-shell .v-label {
+  font-weight: 600; font-size: 0.9rem;
+  color: var(--text-mid);
+}
+.video-shell .v-desc {
+  font-size: 0.8rem;
+  text-align: center;
+  max-width: 360px;
+  line-height: 1.5;
+}
+
+/* === Footer === */
+.footer {
+  border-top: 1px solid var(--border);
+  padding: 28px 0;
+  text-align: center;
+  margin-top: 20px;
+}
+.footer p {
+  font-size: 0.8rem;
+  color: var(--text-light);
+  margin-bottom: 12px;
+}
+.bibtex-toggle {
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: var(--text-light);
+}
+.bibtex-toggle:hover { color: var(--text-mid); }
+.bibtex {
+  margin-top: 10px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  text-align: left;
+  font-size: 0.78rem;
+  font-family: var(--mono);
+  color: var(--text-mid);
+  line-height: 1.5;
+  overflow-x: auto;
+  display: inline-block;
+}
+
+/* === Arrow connector between sections === */
+.flow-arrow {
+  text-align: center;
+  padding: 4px 0;
+  color: var(--border);
+  font-size: 20px;
+  margin-left: 40px;
+  margin-bottom: 10px;
+}
+
+/* === Responsive === */
+@media (max-width: 768px) {
+  .page-wrap::before { display: none; }
+  .node { padding-left: 0; }
+  .node::before { display: none; }
+  .flow-arrow { margin-left: 0; }
+  .section-block { padding: 20px 18px; }
+  .method-cards { gap: 10px; }
+  .data-table { font-size: 0.76rem; }
+  .data-table th, .data-table td { padding: 5px 5px; }
+}
+@media (max-width: 480px) {
+  .page-wrap { padding: 0 14px; }
+  .header h1 { font-size: 1.4rem; }
+}
+</style>
+</head>
+<body>
+
+<!-- ===== HEADER ===== -->
+<header class="header">
+  <h1>Privacy-Preserving End-to-End Full-Duplex Speech Dialogue Models</h1>
+  <p class="venue">Anonymous submission to Interspeech 2026</p>
+  <div class="header-links">
+    <a href="#" class="header-btn">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      Paper (coming soon)
+    </a>
+  </div>
+</header>
+
+<div class="page-wrap">
+
+  <!-- ===== ABSTRACT ===== -->
+  <div class="node node-slate">
+    <div class="section-block">
+      <div class="tag tag-slate">Abstract</div>
+      <p class="abstract-text">
+        End-to-end full-duplex speech models feed user audio through an always-on LLM
+        backbone, yet the speaker privacy implications of their hidden representations
+        remain unexamined.
+        Following the VoicePrivacy 2024 evaluation protocol with a lazy-informed
+        attacker, we show that the hidden states of SALM-Duplex and Moshi leak
+        substantial speaker identity across all transformer layers.
+        Layer-wise and turn-wise analyses reveal that leakage persists across all
+        layers, with SALM-Duplex showing stronger leakage in early layers while Moshi
+        leaks uniformly, and that Linkability rises sharply within the first few turns.
+        We propose two streaming anonymization setups using Stream-Voice-Anon: a
+        waveform-level front-end (Anon-W2W) and a feature-domain replacement approach
+        (Anon-W2F).
+        Anon-W2F raises EER by over 3.5x relative to the unprotected baseline,
+        approaching the 50% random-chance ceiling, while Anon-W2W retains over 90% of
+        the baseline sBERT score with sub-second response latency (FRL under 0.8&thinsp;s).
+      </p>
+      <p class="index-terms">
+        <strong>Index Terms:</strong> speaker anonymization, full-duplex speech, privacy,
+        speaker verification, speech agents
+      </p>
+    </div>
+  </div>
+
+  <div class="flow-arrow">&#x25BC;</div>
+
+  <!-- ===== PROPOSED METHOD (Figure 2) ===== -->
+  <div class="node node-orange">
+    <div class="section-block zone-orange">
+      <div class="tag tag-orange">Pipeline &amp; Method</div>
+      <h2>Proposed Anonymization Setups</h2>
+      <div class="figure-wrap no-border">
+        <img src="figure2.png" alt="Overview of the SALM-Duplex pipeline and proposed anonymization setups">
+      </div>
+      <p class="caption">
+        <strong>Figure 2:</strong> Overview of the original SALM-Duplex pipeline and proposed
+        anonymization setups.
+        The main diagram shows the ASR-based encoder baseline: an ECAPA-TDNN
+        probe attached to the LLM's hidden states (red dashed path) reveals
+        substantial speaker identity leakage.
+        The Anon-W2W inset (upper left) prepends Stream-Voice-Anon to anonymize
+        the waveform before the unchanged ASR encoder.
+        The Anon-W2F inset (upper right) replaces the ASR encoder with the
+        Stream-Voice-Anon encoder (anonymization active) and fine-tunes the LLM,
+        eliminating the redundant waveform synthesis step.
+      </p>
+
+      <div class="method-cards">
+        <div class="method-card card-green">
+          <div class="mc-icon green">01</div>
+          <div>
+            <h3>Anon-W2W (wave-to-wave)</h3>
+            <p>Stream-Voice-Anon transforms the raw user waveform into an anonymized waveform before it is fed to the dialogue model. The original encoder is retained. Evaluated on both SALM-Duplex and Moshi.</p>
+          </div>
+        </div>
+        <div class="method-card card-green">
+          <div class="mc-icon green">02</div>
+          <div>
+            <h3>Anon-W2F (wave-to-feature)</h3>
+            <p>The continuous encoder is replaced with a discrete encoder and Stream-Voice-Anon's anonymization module operates natively on discrete tokens, eliminating the redundant waveform synthesis step. Evaluated on SALM-Duplex.</p>
+          </div>
+        </div>
+        <div class="method-card card-red">
+          <div class="mc-icon red">&#9888;</div>
+          <div>
+            <h3>Privacy Probe (attacker)</h3>
+            <p>An ECAPA-TDNN speaker verification model trained from scratch on hidden state representations. Equal Error Rate (EER) is the primary metric; EER = 50% = random chance (perfect anonymization).</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow-arrow">&#x25BC;</div>
+
+  <!-- ===== THREAT / LEAKAGE (Figure 1) ===== -->
+  <div class="node node-red">
+    <div class="section-block zone-red">
+      <div class="tag tag-red">&#9888; Identity Leakage</div>
+      <h2>Turn-Length Privacy Analysis</h2>
+      <div class="figure-wrap">
+        <img src="figure1.png" alt="Speaker privacy (1 - Linkability) vs. dialogue turn count" style="max-width: 520px;">
+      </div>
+      <p class="caption">
+        <strong>Figure 1:</strong> Speaker privacy (1 &minus; Linkability) vs. dialogue
+        turn count for discrete encoders (SALM-Duplex and Moshi); higher = better
+        privacy.
+        Red lines: no anonymization; green lines: post-anonymization.
+        Without anonymization, both systems drop into the red zone within
+        a few turns; anonymization lifts privacy into the green zone,
+        though Moshi + W2W shows gradual degradation over dialogue length.
+      </p>
+    </div>
+  </div>
+
+  <div class="flow-arrow">&#x25BC;</div>
+
+  <!-- ===== MAIN RESULTS (Table 1) ===== -->
+  <div class="node node-green">
+    <div class="section-block">
+      <div class="tag tag-green">Results</div>
+      <h2>Privacy, Quality &amp; Efficiency</h2>
+      <div class="table-scroll">
+        <table class="data-table fix-rowspan">
+          <thead>
+            <tr class="group-header">
+              <th rowspan="2">Model</th>
+              <th rowspan="2">User<br>Encoder</th>
+              <th rowspan="2">Anon.</th>
+              <th colspan="2">Privacy</th>
+              <th colspan="4">Quality</th>
+              <th colspan="5">Efficiency</th>
+            </tr>
+            <tr class="sub-header">
+              <th>EER&uarr;</th>
+              <th>Lnk&darr;</th>
+              <th>sBLEU&uarr;<br><span style="font-weight:400;opacity:0.6;font-size:0.65rem;">S2T</span></th>
+              <th>sBLEU&uarr;<br><span style="font-weight:400;opacity:0.6;font-size:0.65rem;">S2S</span></th>
+              <th>sBERT&uarr;<br><span style="font-weight:400;opacity:0.6;font-size:0.65rem;">S2T</span></th>
+              <th>sBERT&uarr;<br><span style="font-weight:400;opacity:0.6;font-size:0.65rem;">S2S</span></th>
+              <th>RTFx&uarr;</th>
+              <th>FRL&darr;</th>
+              <th>TTSR&uarr;</th>
+              <th>Int.L.&darr;</th>
+              <th>ISR&uarr;</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td rowspan="2">Moshi</td>
+              <td>discrete</td>
+              <td>&ndash;</td>
+              <td>6.4</td><td>0.90</td>
+              <td>7.18</td><td>6.85</td><td>0.50</td><td>0.48</td>
+              <td>17</td><td>0.50</td><td>0.85</td><td>1.24</td><td>0.45</td>
+            </tr>
+            <tr class="midrule">
+              <td>discrete</td>
+              <td>W2W</td>
+              <td>36.9</td><td>0.35</td>
+              <td>5.20</td><td>5.00</td><td>0.39</td><td>0.38</td>
+              <td>&ndash;</td><td>0.72</td><td>0.72</td><td>1.31</td><td>0.38</td>
+            </tr>
+            <tr>
+              <td rowspan="4">SALM-<br>Duplex</td>
+              <td>discrete</td>
+              <td>&ndash;</td>
+              <td>11.2</td><td>0.79</td>
+              <td>4.18</td><td>3.15</td><td>0.45</td><td>0.29</td>
+              <td>238</td><td>0.44</td><td>0.85</td><td>1.03</td><td>0.96</td>
+            </tr>
+            <tr class="best-row">
+              <td>discrete</td>
+              <td>W2F</td>
+              <td><strong>41.0</strong></td><td><strong>0.23</strong></td>
+              <td>3.57</td><td>1.49</td><td>0.39</td><td>0.20</td>
+              <td>&ndash;</td><td>0.50</td><td>0.68</td><td>1.18</td><td>0.93</td>
+            </tr>
+            <tr class="midrule">
+              <td>continuous</td>
+              <td>&ndash;</td>
+              <td>28.5</td><td>0.29</td>
+              <td>6.91</td><td>6.35</td><td>0.59</td><td>0.50</td>
+              <td>263</td><td>0.68</td><td>0.97</td><td>0.60</td><td>0.99</td>
+            </tr>
+            <tr>
+              <td>continuous</td>
+              <td>W2W</td>
+              <td>34.6</td><td>0.24</td>
+              <td>6.46</td><td>5.49</td><td>0.55</td><td>0.45</td>
+              <td>&ndash;</td><td>0.80</td><td>0.94</td><td>0.57</td><td>0.98</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="table-note">
+        <strong>Table 1:</strong> Privacy, dialogue quality, and efficiency on the VPC2024 evaluation set.
+        Higher EER and lower Linkability = stronger privacy; EER = 50% = perfect anonymization.
+        Best privacy values in <strong>bold</strong>.
+        Quality: higher sBLEU / sBERT = better.
+        RTFx = 1/RTF; FRL = First Response Latency (s);
+        TTSR = Turn-Taking Success Rate; Int.L. = Interruption Latency (s);
+        ISR = Interruption Success Rate.
+      </p>
+
+      <div class="findings">
+        <h3>&#9888; Key Findings</h3>
+        <ul>
+          <li>Anon-W2F achieves the strongest privacy (41.0% EER, approaching 50% random chance), with the gain entirely from anonymization, not the encoder swap.</li>
+          <li>Anon-W2W provides the largest relative gains on the most exposed systems: +30.5 pp for Moshi vs. +6.1 pp for SALM-Duplex continuous.</li>
+          <li>Anonymization introduces moderate quality degradation (sBERT S2T drops 7&ndash;22% relative), but privacy gains consistently outweigh the cost, with EER improving 21&ndash;477% relative across setups.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow-arrow">&#x25BC;</div>
+
+  <!-- ===== LAYER-WISE (Table 2) ===== -->
+  <div class="node node-orange">
+    <div class="section-block zone-orange">
+      <div class="tag tag-orange">Layer Analysis</div>
+      <h2>Layer-wise EER (%)</h2>
+      <div class="table-scroll">
+        <table class="data-table fix-rowspan" style="max-width: 580px; margin: 0 auto;">
+          <thead>
+            <tr>
+              <th>System</th>
+              <th>Encoder</th>
+              <th>Anon.</th>
+              <th>Early</th>
+              <th>Mid</th>
+              <th>Late</th>
+              <th class="col-sep">All</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td rowspan="2">Moshi</td>
+              <td>discrete</td><td>&ndash;</td>
+              <td>7.3</td><td>5.6</td><td>6.4</td><td class="col-sep">6.4</td>
+            </tr>
+            <tr class="midrule">
+              <td>discrete</td><td>W2W</td>
+              <td>42.5</td><td>37.6</td><td>35.2</td><td class="col-sep">36.9</td>
+            </tr>
+            <tr>
+              <td rowspan="4">SALM-<br>Duplex</td>
+              <td>discrete</td><td>&ndash;</td>
+              <td>7.5</td><td>14.0</td><td>20.1</td><td class="col-sep">11.2</td>
+            </tr>
+            <tr class="best-row">
+              <td>discrete</td><td>W2F</td>
+              <td><strong>43.8</strong></td><td>40.5</td><td>40.1</td><td class="col-sep">41.0</td>
+            </tr>
+            <tr class="midrule">
+              <td>continuous</td><td>&ndash;</td>
+              <td>24.6</td><td>28.6</td><td>32.1</td><td class="col-sep">28.5</td>
+            </tr>
+            <tr>
+              <td>continuous</td><td>W2W</td>
+              <td>31.5</td><td>33.7</td><td>35.3</td><td class="col-sep">34.6</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="table-note">
+        <strong>Table 2:</strong> Higher = better privacy; 50% = chance level. All = mean-pooled over all layers.
+        Moshi exhibits uniformly low EER across all layers (5.6&ndash;7.3%), while
+        both SALM-Duplex variants show decreasing leakage from early to late layers,
+        consistent with deeper layers progressively abstracting away speaker features.
+      </p>
+    </div>
+  </div>
+
+  <div class="flow-arrow">&#x25BC;</div>
+
+  <!-- ===== DEMO ===== -->
+  <div class="node node-slate">
+    <div class="section-block">
+      <div class="tag tag-slate">Demo</div>
+      <h2>Video Demonstration</h2>
+      <div class="video-shell">
+        <div class="v-icon">&#9654;</div>
+        <div class="v-label">Video coming soon</div>
+        <div class="v-desc">
+          A live demonstration of Moshi in full-duplex dialogue mode,
+          with the privacy probe attempting speaker verification
+          before and after W2W anonymization.
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- .page-wrap -->
+
+<!-- ===== FOOTER ===== -->
+<footer class="footer">
+  <div style="max-width:880px;margin:0 auto;padding:0 24px;">
+    <p>Anonymous submission to Interspeech 2026</p>
+  </div>
+</footer>
+
+</body>
+</html>
